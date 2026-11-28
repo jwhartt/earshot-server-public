@@ -1,0 +1,30 @@
+{
+  "title": "Example Audiobook",
+  "authors": [
+    "Example Author"
+  ],
+  "narrators": [
+    "Example Narrator"
+  ],
+  "series": [
+    {
+      "name": "Example Series",
+      "sequence": "1"
+    }
+  ],
+  "genres": [
+    "Fiction"
+  ],
+  "description": "Synthetic example.",
+  "publishedYear": "2026",
+  "language": "en",
+  "explicit": false,
+  "abridged": false,
+  "chapters": [
+    {
+      "title": "Chapter 1",
+      "start": 0,
+      "end": 60
+    }
+  ]
+}

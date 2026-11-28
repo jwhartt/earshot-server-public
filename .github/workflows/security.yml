@@ -1,0 +1,54 @@
+name: Security assessment
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, demo, staging]
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install bandit==1.8.6
+      - run: bandit -r earshot -ll -ii
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history (redacted)
+        run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.3 git /repo --redact --no-banner --log-opts='--all'
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build --pull --no-cache -t earshot-assessment .
+      - name: Generate SBOM
+        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/syft:v1.22.0 earshot-assessment -o cyclonedx-json > sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-sbom
+          path: sbom.cdx.json
+      - name: Scan image (JSON evidence)
+        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.61.1 image --severity HIGH,CRITICAL --format json earshot-assessment > trivy.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: container-vulnerability-report
+          path: trivy.json
+      - name: Scan image
+        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.61.1 image --severity HIGH,CRITICAL --exit-code 1 earshot-assessment

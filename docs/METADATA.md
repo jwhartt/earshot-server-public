@@ -1,0 +1,3 @@
+# Audiobook metadata
+
+Place metadata.json in a book directory. Audio can be in subdirectories when metadata exists; without metadata, folders containing audio are indexed directly. Supported audio: MP3, M4B, M4A, MP4. Cover discovery: cover.jpg, cover.jpeg, folder.jpg, cover.png or other JPEG/PNG. Metadata takes precedence over embedded tags and folder names. Authors/narrators/genres/tags accept strings or lists; names may be objects with name. Series accepts names or objects with name and sequence. Chapters use title, start and end in seconds. See synthetic [example](../examples/metadata/metadata.json). Avoid symlinks; filenames and directory paths affect stable book IDs.

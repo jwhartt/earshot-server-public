@@ -1,0 +1,33 @@
+# secrets and live data: never commit
+.env
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# junk
+__pycache__/
+*.pyc
+.DS_Store
+
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.sqlite3
+*.sqlite3-*
+
+# Local deployment overrides and artifacts
+/docker-compose.production.yml
+/docker-compose.demo.yml
+/docker-compose.staging.yml
+/docker-compose.rollback.yml
+/docker-compose*.bak-*
+/reports/
+/backups/
+*.sqlite-wal
+*.sqlite-shm
+*.pfx
+*.tar.gz
