@@ -14,8 +14,8 @@ Follow the step-by-step [installation guide](docs/INSTALL.md) to run Earshot on 
 
 Quick start, if you already know Docker: copy `.env.example` to `.env`, set AUDIOBOOKS_DIR and a unique initial ADMIN_PASSWORD of at least 12 characters, and chmod 600 the file. Create the data directory with `sudo install -d -m 0700 -o 10001 -g 10001 data` and the external proxy network with `docker network create proxy`. Run `docker compose up -d --build`, then check `curl http://127.0.0.1:8484/api/health`. Use TLS through a trusted reverse proxy or a private network; do not expose raw HTTP directly to the internet.
 
-## Development and promotion
-Develop on staging, promote through demo, then main by reviewed PR and explicit release authorization. Use distinct Compose project/service/container names on shared networks, separate databases and environment files, and promote the identical validated image rather than rebuild. Never use a development library or database in production. See [deployment](docs/DEPLOYMENT.md).
+## Contributing
+Bug reports, fixes and improvements are welcome. Read [contributing](CONTRIBUTING.md) first, and report security issues privately as described in [security](SECURITY.md). Never include real credentials, server addresses or copyrighted audio in issues or pull requests.
 
 ## API
 POST /api/login returns a bearer token. Send Authorization: Bearer <token>. Tokens expire after 30 days by default; query tokens are disabled by default. Routes include /api/books, /api/me, /api/progress, /api/favorites, /api/collections, /api/bookmarks, /api/sessions, /api/stats and /api/requests. Administrators manage users and scans.
