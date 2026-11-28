@@ -26,7 +26,7 @@ Execute on demo with authorized test administrator and two distinct ordinary tes
 | FA-15 | Beta observation and maintainer sign-off | Named reviewer, date, known defects and explicit release decision |
 
 ## Evidence record template
-Test ID: ; image/source: ; client build/device: ; timestamp UTC: ; tester: ; expected: ; observed: ; result: NOT RUN; sanitized evidence path: ; defect/POA&M ID: ; retest: ; reviewer: .
+Test ID: ; image/source: ; client build/device: ; timestamp UTC: ; tester: ; expected: ; observed: ; result: NOT RUN; sanitized evidence path: ; defect ID: ; retest: ; reviewer: .
 
 ## Release decision
 All required cases pass or have explicit owner disposition; no unresolved critical gate. Separate production authorization required. Existing automated reports are supporting evidence only. No acceptance is inferred from this document.

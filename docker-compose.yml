@@ -14,12 +14,12 @@ services:
     pids_limit: 256
     env_file: .env
     volumes:
-      - ${AUDIOBOOKS_DIR:?Set AUDIOBOOKS_DIR in .env}:/audiobooks:ro   # same folder Audiobookshelf uses, read-only
+      - ${AUDIOBOOKS_DIR:?Set AUDIOBOOKS_DIR in .env}:/audiobooks:ro   # your audiobook folder, mounted read-only
       - ./data:/data                                   # users, progress, stats, requests (back this up)
     ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:8484:8484"        # LAN / Twingate access. Remove if you only go through the proxy/tunnel.
+      - "${BIND_ADDRESS:-127.0.0.1}:8484:8484"        # LAN or VPN access. Remove if you only go through a reverse proxy or tunnel.
     networks:
-      - proxy              # nginx-proxy-manager can reach http://earshot:8484
+      - proxy              # lets a reverse proxy on this network reach http://earshot:8484
       # - cf-tunnel        # uncomment if cloudflared should reach http://earshot:8484 directly
 
 networks:

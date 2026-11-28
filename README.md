@@ -14,6 +14,11 @@ Follow the step-by-step [installation guide](docs/INSTALL.md) to run Earshot on 
 
 Quick start, if you already know Docker: copy `.env.example` to `.env`, set AUDIOBOOKS_DIR and a unique initial ADMIN_PASSWORD of at least 12 characters, and chmod 600 the file. Create the data directory with `sudo install -d -m 0700 -o 10001 -g 10001 data` and the external proxy network with `docker network create proxy`. Run `docker compose up -d --build`, then check `curl http://127.0.0.1:8484/api/health`. Use TLS through a trusted reverse proxy or a private network; do not expose raw HTTP directly to the internet.
 
+## Use it on iPhone
+The companion iPhone app, **Athenaeum Earshot**, connects to your own Earshot server. Install the server first (see [installation guide](docs/INSTALL.md)), then in the app enter your server address (for example `https://earshot.example.com`) and an account the admin created. The app can also send Cloudflare Access service-token headers if your server sits behind Cloudflare Access. Listening progress, bookmarks, favorites, collections, finished-book history and statistics sync through the server, and users can delete their own account from the app.
+
+The app is a client only: it ships with no books and connects to no server run by the developer.
+
 ## Contributing
 Bug reports, fixes and improvements are welcome. Read [contributing](CONTRIBUTING.md) first, and report security issues privately as described in [security](SECURITY.md). Never include real credentials, server addresses or copyrighted audio in issues or pull requests.
 
