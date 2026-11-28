@@ -39,7 +39,13 @@ class ReleaseRegressions(unittest.TestCase):
 
     def test_expired_token_cleanup(self):
         db.issue_token(self.uid)
-        db.execute("UPDATE tokens SET created_at=?", (time.time()-config.TOKEN_TTL_SECONDS-1,))
+        db.execute("UPDATE tokens SET last_used=?", (time.time()-config.TOKEN_TTL_SECONDS-1,))
+        db.issue_token(self.uid)
+        self.assertEqual(db.one("SELECT COUNT(*) FROM tokens")[0], 1)
+
+    def test_token_past_max_age_cleanup(self):
+        db.issue_token(self.uid)
+        db.execute("UPDATE tokens SET created_at=?", (time.time()-config.TOKEN_MAX_AGE_SECONDS-1,))
         db.issue_token(self.uid)
         self.assertEqual(db.one("SELECT COUNT(*) FROM tokens")[0], 1)
 

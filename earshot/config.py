@@ -24,7 +24,10 @@ PUBLIC_URL = _env("PUBLIC_URL", "")  # used in notification text only
 # First-run admin account (only created if no users exist yet)
 ADMIN_USERNAME = _env("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = _env("ADMIN_PASSWORD")
+# Sliding session window: a token stays valid while it keeps being used within
+# TOKEN_TTL_SECONDS of its last use, up to an absolute TOKEN_MAX_AGE_SECONDS.
 TOKEN_TTL_SECONDS = max(60, int(_env("TOKEN_TTL_SECONDS", "2592000")))
+TOKEN_MAX_AGE_SECONDS = max(TOKEN_TTL_SECONDS, int(_env("TOKEN_MAX_AGE_SECONDS", "15552000")))
 ALLOW_QUERY_TOKEN = _bool("ALLOW_QUERY_TOKEN", False)
 HTTP_TIMEOUT_SECONDS = max(5, int(_env("HTTP_TIMEOUT_SECONDS", "30")))
 

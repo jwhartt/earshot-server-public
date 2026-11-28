@@ -98,7 +98,14 @@ CREATE TABLE IF NOT EXISTS progress (
     position REAL NOT NULL DEFAULT 0,
     finished INTEGER NOT NULL DEFAULT 0,
     updated_at REAL NOT NULL,
+    dismissed INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, book_id)
+);
+CREATE TABLE IF NOT EXISTS completions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id TEXT NOT NULL,
+    finished_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS listening_sessions (
     id TEXT PRIMARY KEY,
@@ -189,6 +196,25 @@ def execute(sql, args=()):
         return cur
 
 
+class transaction:
+    """Serialize a multi-statement write: `with db.transaction() as conn: ...`."""
+    def __enter__(self):
+        _write_lock.acquire()
+        self.conn = connect()
+        self.conn.execute("BEGIN IMMEDIATE")
+        return self.conn
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            if exc_type is None:
+                self.conn.commit()
+            else:
+                self.conn.rollback()
+        finally:
+            _write_lock.release()
+        return False
+
+
 def executemany(sql, rows):
     with _write_lock:
         conn = connect()
@@ -200,6 +226,7 @@ def init():
     conn = connect()
     conn.executescript(SCHEMA)
     conn.commit()
+    migrate(conn)
     # Preserve existing sessions by hashing legacy raw tokens before serving.
     with conn:
         for row in conn.execute("SELECT token FROM tokens").fetchall():
@@ -213,6 +240,52 @@ def init():
             raise RuntimeError("Set a unique ADMIN_PASSWORD of at least 12 characters before first run")
         create_user(config.ADMIN_USERNAME, password, is_admin=True)
         print("Created initial administrator", flush=True)
+
+
+COMPLETIONS_TABLE = """CREATE TABLE completions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id TEXT NOT NULL,
+    finished_at REAL NOT NULL
+)"""
+
+
+# Ordered by preference: the first timestamp column present in a legacy table is used.
+LEGACY_COMPLETION_COPIES = (
+    ("finished_at", "INSERT INTO completions (user_id, book_id, finished_at) SELECT user_id, book_id, finished_at "
+                    "FROM completions_legacy WHERE user_id IN (SELECT id FROM users)"),
+    ("completed_at", "INSERT INTO completions (user_id, book_id, finished_at) SELECT user_id, book_id, completed_at "
+                     "FROM completions_legacy WHERE user_id IN (SELECT id FROM users)"),
+    ("created_at", "INSERT INTO completions (user_id, book_id, finished_at) SELECT user_id, book_id, created_at "
+                   "FROM completions_legacy WHERE user_id IN (SELECT id FROM users)"),
+)
+
+
+def migrate(conn):
+    """Additive, idempotent schema changes for databases created by older releases."""
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(progress)")}
+    if "dismissed" not in columns:
+        with conn:
+            conn.execute("ALTER TABLE progress ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0")
+    # An early prototype may have left a completions table with another layout.
+    # Keep it untouched as completions_legacy and copy what can be mapped. Every statement
+    # is a fixed string: no SQL is assembled from values at runtime.
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(completions)")}
+    if not {"id", "user_id", "book_id", "finished_at"} <= columns:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name='completions_legacy'").fetchone():
+            raise RuntimeError("completions has an unexpected layout and completions_legacy already exists; "
+                               "resolve manually from a backup before starting")
+        with conn:
+            conn.execute("DROP INDEX IF EXISTS idx_completions_user_time")
+            conn.execute("ALTER TABLE completions RENAME TO completions_legacy")
+            conn.execute(COMPLETIONS_TABLE)
+            if {"user_id", "book_id"} <= columns:
+                for column, statement in LEGACY_COMPLETION_COPIES:
+                    if column in columns:
+                        conn.execute(statement)
+                        break
+    with conn:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_completions_user_time ON completions(user_id, finished_at)")
 
 
 # --- users / auth -----------------------------------------------------------
@@ -262,7 +335,9 @@ def revoke_token(token):
 
 
 def purge_expired_tokens():
-    execute("DELETE FROM tokens WHERE created_at<=?", (time.time() - config.TOKEN_TTL_SECONDS,))
+    now = time.time()
+    execute("DELETE FROM tokens WHERE last_used<=? OR created_at<=?",
+            (now - config.TOKEN_TTL_SECONDS, now - config.TOKEN_MAX_AGE_SECONDS))
 
 
 def issue_token(user_id):
@@ -278,9 +353,28 @@ def user_for_token(token):
     if not token:
         return None
     digest = token_digest(token)
-    row = one("SELECT u.* FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.token=? AND t.created_at>?", (digest, time.time() - config.TOKEN_TTL_SECONDS))
+    now = time.time()
+    # Sliding expiry: valid while used within TOKEN_TTL_SECONDS, never beyond TOKEN_MAX_AGE_SECONDS.
+    row = one("SELECT u.* FROM tokens t JOIN users u ON u.id=t.user_id "
+              "WHERE t.token=? AND t.last_used>? AND t.created_at>?",
+              (digest, now - config.TOKEN_TTL_SECONDS, now - config.TOKEN_MAX_AGE_SECONDS))
     if row:
         # touch at most once a minute to avoid write churn during streaming
-        execute("UPDATE tokens SET last_used=? WHERE token=? AND last_used < ?",
-                (time.time(), digest, time.time() - 60))
+        execute("UPDATE tokens SET last_used=? WHERE token=? AND last_used < ?", (now, digest, now - 60))
     return row
+
+
+def delete_own_account(user_id):
+    """Delete a user and all of their data. Refuses to remove the last administrator."""
+    with _write_lock:
+        conn = connect()
+        with conn:
+            row = conn.execute("SELECT is_admin FROM users WHERE id=?", (user_id,)).fetchone()
+            if not row:
+                return False
+            if row["is_admin"]:
+                admins = conn.execute("SELECT COUNT(*) AS n FROM users WHERE is_admin=1").fetchone()["n"]
+                if admins <= 1:
+                    raise ValueError("last administrator")
+            conn.execute("DELETE FROM users WHERE id=?", (user_id,))
+    return True

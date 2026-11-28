@@ -50,6 +50,14 @@ def user_json(u):
     return {"id": u["id"], "username": u["username"], "isAdmin": bool(u["is_admin"]), "createdAt": u["created_at"]}
 
 
+def progress_json(p, with_book=False):
+    d = {"position": p["position"], "finished": bool(p["finished"]), "updatedAt": p["updated_at"],
+         "dismissed": bool(p["dismissed"])}
+    if with_book:
+        d = {"bookId": p["book_id"], **d}
+    return d
+
+
 def book_summary(row, favs, prog):
     p = prog.get(row["id"])
     return {
@@ -68,8 +76,7 @@ def book_summary(row, favs, prog):
         "updatedAt": row["updated_at"],
         "hasCover": bool(row["cover"]),
         "isFavorite": row["id"] in favs,
-        "progress": ({"position": p["position"], "finished": bool(p["finished"]), "updatedAt": p["updated_at"]}
-                     if p else None),
+        "progress": (progress_json(p) if p else None),
     }
 
 
@@ -189,6 +196,19 @@ def change_password(h, user, body, q):
         raise HTTPError(400, "New password must be at least 12 characters")
     db.set_password(user["id"], new)
     return {"token": db.issue_token(user["id"])}
+
+
+@route("DELETE", "/api/me")
+def delete_me(h, user, body, q):
+    """Self-service account deletion (App Store guideline 5.1.1(v)). Requires the current password."""
+    if not db.check_login(user["username"], str(body.get("password", ""))):
+        time.sleep(1)
+        raise HTTPError(400, "Password is wrong")
+    try:
+        db.delete_own_account(user["id"])
+    except ValueError:
+        raise HTTPError(409, "You're the only administrator. Make another user an administrator first.")
+    return {"ok": True}
 
 
 @route("GET", "/api/users", admin=True)
@@ -415,8 +435,7 @@ def delete_bookmark(h, user, body, q, bmid):
 
 @route("GET", "/api/progress")
 def all_progress(h, user, body, q):
-    return [{"bookId": r["book_id"], "position": r["position"], "finished": bool(r["finished"]),
-             "updatedAt": r["updated_at"]} for r in db.query("SELECT * FROM progress WHERE user_id=?", (user["id"],))]
+    return [progress_json(r, with_book=True) for r in db.query("SELECT * FROM progress WHERE user_id=?", (user["id"],))]
 
 
 @route("PUT", "/api/progress/{bid}")
@@ -425,12 +444,31 @@ def set_progress(h, user, body, q, bid):
     position = float(body.get("position", 0))
     if not math.isfinite(updated) or not math.isfinite(position) or position < 0:
         raise HTTPError(400, "Invalid progress value")
-    cur = db.execute("""INSERT INTO progress (user_id, book_id, position, finished, updated_at)
-                        VALUES (?,?,?,?,?) ON CONFLICT(user_id, book_id) DO UPDATE SET
-                        position=excluded.position, finished=excluded.finished, updated_at=excluded.updated_at
-                        WHERE progress.updated_at <= excluded.updated_at""",
-                     (user["id"], bid, position, int(bool(body.get("finished"))), updated))
-    return {"ok": True} if cur.rowcount else {"ok": True, "stale": True}
+    finished = bool(body.get("finished"))
+    dismissed = bool(body.get("dismissed")) and not finished
+    with db.transaction() as conn:
+        prev = conn.execute("SELECT finished, updated_at FROM progress WHERE user_id=? AND book_id=?",
+                            (user["id"], bid)).fetchone()
+        cur = conn.execute("""INSERT INTO progress (user_id, book_id, position, finished, updated_at, dismissed)
+                              VALUES (?,?,?,?,?,?) ON CONFLICT(user_id, book_id) DO UPDATE SET
+                              position=excluded.position, finished=excluded.finished,
+                              updated_at=excluded.updated_at, dismissed=excluded.dismissed
+                              WHERE progress.updated_at <= excluded.updated_at""",
+                           (user["id"], bid, position, int(finished), updated, int(dismissed)))
+        applied = cur.rowcount > 0
+        if applied and finished and not (prev and prev["finished"]):
+            # Each unfinished -> finished transition counts, so a re-listen counts again.
+            conn.execute("INSERT INTO completions (user_id, book_id, finished_at) VALUES (?,?,?)",
+                         (user["id"], bid, min(updated, time.time())))
+    return {"ok": True} if applied else {"ok": True, "stale": True}
+
+
+@route("DELETE", "/api/completions/{bid}")
+def undo_completion(h, user, body, q, bid):
+    """Remove the most recent completion of a book ("Mark as not finished")."""
+    db.execute("DELETE FROM completions WHERE id=(SELECT id FROM completions WHERE user_id=? AND book_id=? "
+               "ORDER BY finished_at DESC, id DESC LIMIT 1)", (user["id"], bid))
+    return {"ok": True}
 
 
 @route("DELETE", "/api/progress/{bid}")
@@ -456,9 +494,40 @@ def upload_sessions(h, user, body, q):
     return {"saved": len(rows)}
 
 
+def _tz(q):
+    minutes = int(q.get("tzOffset", 0))  # minutes east of UTC
+    if not -14 * 60 <= minutes <= 14 * 60:
+        raise HTTPError(400, "Invalid tzOffset")
+    return timezone(timedelta(minutes=minutes))
+
+
+@route("GET", "/api/sessions")
+def session_history(h, user, body, q):
+    """Listening sessions newest first, optionally limited to a local year and month (1-12)."""
+    tz = _tz(q)
+    sql = ("SELECT s.id, s.book_id, s.started_at, s.ended_at, s.seconds, b.title FROM listening_sessions s "
+           "LEFT JOIN books b ON b.id=s.book_id WHERE s.user_id=?")
+    args = [user["id"]]
+    if q.get("year"):
+        year = int(q["year"])
+        month = int(q["month"]) if q.get("month") else None
+        if not 1970 <= year <= 9999 or (month is not None and not 1 <= month <= 12):
+            raise HTTPError(400, "Invalid year or month")
+        start = datetime(year, month or 1, 1, tzinfo=tz)
+        if month is None or month == 12:
+            end = datetime(year + 1, 1, 1, tzinfo=tz)
+        else:
+            end = datetime(year, month + 1, 1, tzinfo=tz)
+        sql += " AND s.started_at>=? AND s.started_at<?"
+        args += [start.timestamp(), end.timestamp()]
+    rows = db.query(sql + " ORDER BY s.started_at DESC LIMIT 5000", args)
+    return [{"id": s["id"], "bookId": s["book_id"], "title": s["title"], "startedAt": s["started_at"],
+             "endedAt": s["ended_at"], "seconds": s["seconds"]} for s in rows]
+
+
 @route("GET", "/api/stats")
 def stats(h, user, body, q):
-    tz = timezone(timedelta(minutes=int(q.get("tzOffset", 0))))  # minutes east of UTC
+    tz = _tz(q)
     days = max(7, min(int(q.get("days", 30)), 366))
     sessions = db.query("SELECT s.*, b.title FROM listening_sessions s LEFT JOIN books b ON b.id=s.book_id "
                         "WHERE s.user_id=? ORDER BY s.started_at", (user["id"],))
@@ -488,6 +557,20 @@ def stats(h, user, body, q):
         d -= timedelta(days=1)
 
     finished = db.one("SELECT COUNT(*) AS n FROM progress WHERE user_id=? AND finished=1", (user["id"],))["n"]
+
+    completions = db.query("SELECT c.book_id, c.finished_at, b.title, b.authors FROM completions c "
+                           "LEFT JOIN books b ON b.id=c.book_id WHERE c.user_id=? ORDER BY c.finished_at DESC",
+                           (user["id"],))
+    completion_dates = [datetime.fromtimestamp(c["finished_at"], tz).date() for c in completions]
+
+    def completed_since(n):  # calendar days including today, like the listening windows
+        first = today - timedelta(days=n - 1)
+        return sum(1 for d in completion_dates if first <= d <= today)
+
+    by_year = {}
+    for d in completion_dates:
+        by_year[d.year] = by_year.get(d.year, 0) + 1
+    session_years = sorted({datetime.fromtimestamp(s["started_at"], tz).year for s in sessions}, reverse=True)
     return {
         "totalSeconds": total,
         "todaySeconds": window(1),
@@ -504,6 +587,14 @@ def stats(h, user, body, q):
         "topBooks": sorted(by_book.values(), key=lambda b: -b["seconds"])[:20],
         "recentSessions": [{"id": s["id"], "bookId": s["book_id"], "title": s["title"], "startedAt": s["started_at"],
                             "endedAt": s["ended_at"], "seconds": s["seconds"]} for s in reversed(sessions[-50:])],
+        "completedLast7": completed_since(7),
+        "completedLast30": completed_since(30),
+        "completedLast365": completed_since(365),
+        "completedThisYear": by_year.get(today.year, 0),
+        "completedByYear": [{"year": y, "count": by_year[y]} for y in sorted(by_year, reverse=True)],
+        "completions": [{"bookId": c["book_id"], "title": c["title"] or "Unknown book",
+                         "authors": _j(c["authors"], []), "finishedAt": c["finished_at"]} for c in completions],
+        "sessionYears": session_years,
     }
 
 
