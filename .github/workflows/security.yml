@@ -40,13 +40,13 @@ jobs:
       - run: docker build --pull --no-cache -t earshot-assessment .
       - name: Generate SBOM
         run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/syft:v1.22.0 earshot-assessment -o cyclonedx-json > sbom.cdx.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: server-sbom
           path: sbom.cdx.json
       - name: Scan image (JSON evidence)
         run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.61.1 image --severity HIGH,CRITICAL --format json earshot-assessment > trivy.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: container-vulnerability-report
           path: trivy.json
