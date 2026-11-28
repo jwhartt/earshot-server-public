@@ -6,4 +6,4 @@ Discuss substantial changes in an issue before implementation. Fork the reposito
 
 Do not include copyrighted audiobook samples, personal server URLs, credentials or customer data. Preserve API compatibility or document breaking changes. Security reports belong in the private channel described in SECURITY.md.
 
-The maintainer reviews and merges contributions. Contributions cannot be accepted for public distribution until the project license is approved.
+The maintainer reviews and merges contributions. By submitting a contribution you agree that it is licensed under the project's [MIT License](LICENSE).
