@@ -224,7 +224,8 @@ All settings:
 | `BIND_ADDRESS` | `127.0.0.1` | Host address that port 8484 is published on. `127.0.0.1` means this machine only. |
 | `SCAN_INTERVAL_MINUTES` | `30` | How often the library is rescanned. A scan also runs at startup. |
 | `PUBLIC_URL` | *(blank)* | Your server's address. It is only used in notification text. |
-| `TOKEN_TTL_SECONDS` | `2592000` (30 days) | How long a sign-in lasts before the user must sign in again. |
+| `TOKEN_TTL_SECONDS` | `2592000` (30 days) | How long a sign-in can go unused before the user must sign in again. Each use renews it. |
+| `TOKEN_MAX_AGE_SECONDS` | `15552000` (180 days) | The longest a sign-in can last, even if it is used every day. |
 | `ALLOW_QUERY_TOKEN` | `false` | Allows tokens in URLs. This is for old clients only; leave it off. |
 | `HTTP_TIMEOUT_SECONDS` | `30` | Socket timeout for slow clients. |
 | `EARSHOT_UID` / `EARSHOT_GID` | `10001` | The user the container runs as (see step 6, option C). |
@@ -477,7 +478,7 @@ Start with `docker compose logs --tail 50 earshot`.
 | A book shows the wrong title or author | Add a `metadata.json` (step 5). It takes priority over tags. |
 | Edits to `.env` have no effect | Use `docker compose up -d --force-recreate`, not `restart`. |
 | `401 Wrong username or password` | Usernames are not case-sensitive. Passwords are. Admins can reset a password (step 10). |
-| `401` on a client that used to work | The sign-in expired (30 days by default). Sign in again. |
+| `401` on a client that used to work | The sign-in expired (30 days unused, or 180 days total, by default). Sign in again. |
 | `429 Too many login attempts` | More than 60 logins in a minute. Wait a minute. If this recurs on a public server, add proxy rate limiting. |
 | Playback fails through the proxy but works on the LAN | Make sure the proxy passes `Range` headers and doesn't cache or transform audio responses. |
 

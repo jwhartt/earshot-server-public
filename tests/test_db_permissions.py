@@ -1,4 +1,4 @@
-"""ES-062 regression tests on disposable SQLite databases (Linux/POSIX)."""
+"""Database file and directory permission regression tests on disposable SQLite databases (Linux/POSIX)."""
 import os
 import stat
 import tempfile
