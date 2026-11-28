@@ -1,0 +1,29 @@
+services:
+  earshot:
+    build: .
+    container_name: earshot
+    restart: unless-stopped
+    user: "${EARSHOT_UID:-10001}:${EARSHOT_GID:-10001}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    pids_limit: 256
+    env_file: .env
+    volumes:
+      - ${AUDIOBOOKS_DIR:?Set AUDIOBOOKS_DIR in .env}:/audiobooks:ro   # same folder Audiobookshelf uses, read-only
+      - ./data:/data                                   # users, progress, stats, requests (back this up)
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:8484:8484"        # LAN / Twingate access. Remove if you only go through the proxy/tunnel.
+    networks:
+      - proxy              # nginx-proxy-manager can reach http://earshot:8484
+      # - cf-tunnel        # uncomment if cloudflared should reach http://earshot:8484 directly
+
+networks:
+  proxy:
+    external: true
+  # cf-tunnel:
+  #   external: true

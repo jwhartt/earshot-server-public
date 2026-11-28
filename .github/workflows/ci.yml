@@ -1,0 +1,79 @@
+name: Server checks
+on:
+  push:
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m compileall -q earshot
+      - run: python -m unittest discover -s tests -v
+      - run: docker build --pull --no-cache -t earshot-ci .
+      - name: Verify patched libxml2 dependency
+        run: |
+          docker run --rm --user 0 --entrypoint sh earshot-ci -ec '
+            set -x
+            apk info -e "libxml2>=2.13.9-r5"
+            apk info -v libxml2
+          '
+      - name: Verify media probing and non-root runtime
+        run: |
+          docker run --rm --entrypoint sh earshot-ci -ec '
+            set -x
+            test "$(id -u)" = 10001
+            python -c "import importlib.util; assert all(importlib.util.find_spec(m) is None for m in (\"pip\", \"ensurepip\"))"
+            if command -v pip || command -v pip3; then exit 1; fi
+            ffprobe -version
+            ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -metadata title=EarshotTest -c:a aac /tmp/test.m4b
+            ffprobe -v error -show_format -show_chapters -of json /tmp/test.m4b | python -c "import json,sys; d=json.load(sys.stdin); assert float(d[\"format\"][\"duration\"]) > 0; assert d[\"format\"][\"tags\"][\"title\"] == \"EarshotTest\""
+          '
+
+      - name: Verify deployment script syntax
+        run: bash -n scripts/earshot-verify.sh
+      - name: Start hardened container and exercise API
+        run: |
+          set -eu
+          docker volume create earshot-ci-data
+          docker run -d --name earshot-ci-live --read-only --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 256 --tmpfs /tmp:rw,noexec,nosuid,size=64m -e ADMIN_PASSWORD=ci-only-long-password -v earshot-ci-data:/data -p 127.0.0.1:18484:8484 earshot-ci
+          trap 'docker rm -f earshot-ci-live; docker volume rm earshot-ci-data' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18484/api/health; then break; fi
+            sleep 1
+          done
+          docker exec earshot-ci-live sh -ec 'test "$(awk "/^Umask:/ {print \$2}" /proc/1/status)" = 0077'
+          docker exec earshot-ci-live python -c 'import os,stat; assert stat.S_IMODE(os.stat("/data").st_mode)==0o700; paths=["/data/earshot.db"+s for s in ("","-wal","-shm")]; assert all(stat.S_IMODE(os.stat(p).st_mode)==0o600 and os.stat(p).st_uid==10001 and os.stat(p).st_gid==10001 for p in paths)'
+          python - <<'PY'
+          import json, urllib.request, urllib.error
+          base="http://127.0.0.1:18484/api"
+          def request(path, method="GET", body=None, token=None):
+              headers={"Content-Type":"application/json"}
+              if token: headers["Authorization"]="Bearer "+token
+              req=urllib.request.Request(base+path, data=json.dumps(body).encode() if body is not None else None, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req,timeout=5) as response:
+                      return response.status,json.load(response)
+              except urllib.error.HTTPError as error:
+                  return error.code,json.load(error)
+          assert request("/health")[0]==200
+          assert request("/books")[0]==401
+          status,admin=request("/login","POST",{"username":"admin","password":"ci-only-long-password"})
+          assert status==200
+          token=admin["token"]
+          assert request("/users","POST",{"username":"reader","password":"ci-reader-long-password"},token)[0]==200
+          status,reader=request("/login","POST",{"username":"reader","password":"ci-reader-long-password"})
+          assert status==200
+          reader_token=reader["token"]
+          assert request("/users",token=reader_token)[0]==403
+          assert request("/books",token=reader_token)[0]==200
+          assert request("/logout","POST",token=reader_token)[0]==200
+          assert request("/me",token=reader_token)[0]==401
+          PY

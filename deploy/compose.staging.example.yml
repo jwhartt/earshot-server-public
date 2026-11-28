@@ -1,0 +1,28 @@
+# Copy to a local untracked file; paths must be absolute.
+name: earshot-staging
+services:
+  earshot-staging:
+    image: "${EARSHOT_IMAGE:?Set validated local image reference}"
+    container_name: earshot-staging
+    restart: unless-stopped
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    pids_limit: 256
+    env_file: "${EARSHOT_ENV_FILE:?Set absolute env file path}"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8484"
+    volumes:
+      - "${AUDIOBOOKS_DIR:?Set absolute library path}:/audiobooks:ro"
+      - "${EARSHOT_DATA_DIR:?Set absolute independent data path}:/data:rw"
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:8486:8484"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
