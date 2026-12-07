@@ -59,5 +59,52 @@ PUSHOVER_TOKEN = _env("PUSHOVER_TOKEN")
 PUSHOVER_USER = _env("PUSHOVER_USER")
 PUSHOVER_DEVICE = _env("PUSHOVER_DEVICE")
 
+# --- Recommendations ("Up next for you" and Ask) ------------------------------
+# Rule-based picks always work. AI_PROVIDER=ollama adds the Ask feature and
+# AI-ranked picks using a model served by Ollama on your own network.
+AI_PROVIDER = (_env("AI_PROVIDER", "none") or "none").strip().lower()
+if AI_PROVIDER not in ("none", "ollama"):
+    AI_PROVIDER = "none"
+OLLAMA_URL = (_env("OLLAMA_URL", "http://ollama:11434") or "").rstrip("/")
+OLLAMA_MODEL = _env("OLLAMA_MODEL", "llama3.1:8b")
+AI_TIMEOUT_SECONDS = min(120, max(3, int(_env("AI_TIMEOUT_SECONDS", "20"))))
+AI_ASK_PER_HOUR = max(1, int(_env("AI_ASK_PER_HOUR", "20")))
+# How long Ollama keeps the model loaded after a request (e.g. "30m", "24h", "-1" = always).
+# Empty = use Ollama's own OLLAMA_KEEP_ALIVE setting.
+AI_KEEP_ALIVE = (_env("AI_KEEP_ALIVE", "") or "").strip()
+# Longest wait for a background model load (cold start from a slow disk).
+AI_LOAD_TIMEOUT_SECONDS = min(900, max(30, int(_env("AI_LOAD_TIMEOUT_SECONDS", "300"))))
+# Tokens the model can read per request. Ollama silently drops the start of a prompt (the rules)
+# when it doesn't fit, so this is sized for the book list plus a conversation. Every request and the
+# background load use the same value, so the model isn't reloaded between requests.
+AI_NUM_CTX = min(32768, max(2048, int(_env("AI_NUM_CTX", "8192"))))
+# Small local model that turns book descriptions and requests into vectors for "meaning search"
+# (requests like "something cozy" find books whose descriptions fit, not just ones sharing a word).
+# Empty = keyword search only. Pull it once: docker exec ollama ollama pull nomic-embed-text
+AI_EMBED_MODEL = (_env("AI_EMBED_MODEL", "nomic-embed-text") or "").strip()
+# Complete series lists (books in a series the library doesn't have, which listeners can request), looked up in
+# Audible's public catalogue by a background job: "audible" or "none". Only book IDs are sent, never listener data.
+SERIES_LOOKUP = (_env("SERIES_LOOKUP", "none") or "none").strip().lower()
+# Which Audible store: us, uk, ca, au, de, fr, it, es, jp, in.
+AUDIBLE_REGION = (_env("AUDIBLE_REGION", "us") or "us").strip().lower()
+# Seconds between Audible catalogue requests, shared by every job and command on this server (minimum 3).
+AUDIBLE_REQUEST_GAP_SECONDS = max(3.0, float(_env("AUDIBLE_REQUEST_GAP_SECONDS", "10")))
+# Local book catalogue (books not in the library, for Ask's suggestions and requests), built from Audible's
+# catalogue around the library's own books: "audible" or "none".
+CATALOG_LOOKUP = (_env("CATALOG_LOOKUP", "none") or "none").strip().lower()
+# Keep catalogue books in this language (as Audible names it).
+CATALOG_LANGUAGE = (_env("CATALOG_LANGUAGE", "english") or "english").strip().lower()
+# Audible categories whose bestsellers are never added to the catalogue (comma-separated; matched within a
+# category's or its parent's name).
+CATALOG_EXCLUDE_CATEGORIES = [c.strip().lower() for c in (_env("CATALOG_EXCLUDE_CATEGORIES", "Erotica") or "")
+                              .split(",") if c.strip()]
+# Lower = more consistent picks.
+AI_TEMPERATURE = min(1.0, max(0.0, float(_env("AI_TEMPERATURE", "0.2"))))
+# Confirms that suggested books outside the library exist. Only the suggested
+# title and author are sent. "none" hides suggestions that aren't in the library.
+BOOK_LOOKUP = (_env("BOOK_LOOKUP", "openlibrary") or "openlibrary").strip().lower()
+if BOOK_LOOKUP not in ("none", "openlibrary"):
+    BOOK_LOOKUP = "none"
+
 AUDIO_EXTENSIONS = {".m4b", ".m4a", ".mp4", ".mp3"}
 COVER_NAMES = ("cover.jpg", "cover.jpeg", "folder.jpg", "cover.png")

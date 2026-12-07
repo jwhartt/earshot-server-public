@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import config, db, notify, scanner
+from . import ai, config, db, notify, recommend, scanner, seriescatalog
 
 AUDIO_MIME = {"m4b": "audio/mp4", "m4a": "audio/mp4", "mp4": "audio/mp4", "mp3": "audio/mpeg"}
 ROUTES = []
@@ -152,7 +152,7 @@ def request_json(r):
 
 @route("GET", "/api/health", auth=False)
 def health(h, user, body, q):
-    return {"ok": True, "name": "Earshot", "version": "1.0"}
+    return {"ok": True, "name": "Earshot", "version": "1.1"}
 
 
 @route("POST", "/api/login", auth=False)
@@ -598,6 +598,46 @@ def stats(h, user, body, q):
     }
 
 
+# --- routes: recommendations --------------------------------------------------------
+
+@route("GET", "/api/capabilities")
+def capabilities(h, user, body, q):
+    """Optional features this server offers, so the app can show or hide them."""
+    return {"recommendations": True, "ask": ai.enabled(), "bookLookup": config.BOOK_LOOKUP != "none",
+            "seriesCatalog": seriescatalog.enabled()}
+
+
+@route("GET", "/api/recommendations")
+def recommendations(h, user, body, q):
+    return recommend.shelf(user["id"])
+
+
+@route("POST", "/api/recommendations/ask")
+def ask_recommendations(h, user, body, q):
+    if not ai.enabled():
+        raise HTTPError(503, "Recommendations are off on this server")
+    try:
+        return recommend.ask(user["id"], body.get("prompt"), body.get("history"),
+                             body.get("seenBookIds"), body.get("seenTitles"))
+    except recommend.RateLimited:
+        raise HTTPError(429, "You've asked a lot this hour. Try again a little later.") from None
+    except recommend.BadPrompt as e:
+        raise HTTPError(400, str(e)) from None
+
+
+@route("POST", "/api/recommendations/{bid}/dismiss")
+def dismiss_recommendation(h, user, body, q, bid):
+    get_book(bid)
+    recommend.dismiss(user["id"], bid)
+    return {"ok": True}
+
+
+@route("DELETE", "/api/recommendations/{bid}/dismiss")
+def undismiss_recommendation(h, user, body, q, bid):
+    recommend.undismiss(user["id"], bid)
+    return {"ok": True}
+
+
 # --- routes: book requests -----------------------------------------------------------
 
 @route("GET", "/api/requests")
@@ -610,6 +650,15 @@ def list_requests(h, user, body, q):
     return [request_json(r) for r in rows]
 
 
+def _insert_request(user, title, author, notes):
+    now = time.time()
+    rid = db.execute("INSERT INTO book_requests (user_id, title, author, notes, created_at, updated_at) "
+                     "VALUES (?,?,?,?,?,?)", (user["id"], title, author, notes, now, now)).lastrowid
+    notify.book_requested(user["username"], title, author, notes)
+    r = db.one("SELECT r.*, u.username FROM book_requests r JOIN users u ON u.id=r.user_id WHERE r.id=?", (rid,))
+    return request_json(r)
+
+
 @route("POST", "/api/requests")
 def create_request(h, user, body, q):
     title = str(body.get("title", "")).strip()
@@ -617,12 +666,43 @@ def create_request(h, user, body, q):
         raise HTTPError(400, "Title required")
     author = (str(body.get("author") or "").strip()) or None
     notes = (str(body.get("notes") or "").strip()) or None
-    now = time.time()
-    rid = db.execute("INSERT INTO book_requests (user_id, title, author, notes, created_at, updated_at) "
-                     "VALUES (?,?,?,?,?,?)", (user["id"], title, author, notes, now, now)).lastrowid
-    notify.book_requested(user["username"], title, author, notes)
-    r = db.one("SELECT r.*, u.username FROM book_requests r JOIN users u ON u.id=r.user_id WHERE r.id=?", (rid,))
-    return request_json(r)
+    return _insert_request(user, title, author, notes)
+
+
+# --- routes: complete series ---------------------------------------------------------
+
+@route("GET", "/api/series/catalog")
+def series_catalog(h, user, body, q):
+    """Every numbered book in a library series, owned or not (when SERIES_LOOKUP is on)."""
+    name = str(q.get("name") or "").strip()
+    if not name or len(name) > 200:
+        raise HTTPError(400, "Series name required")
+    return seriescatalog.series_view(name, user["id"])
+
+
+@route("POST", "/api/series/request")
+def request_series_book(h, user, body, q):
+    """Request a missing book of a series. Title, author and position come from the server's catalogue, not the app."""
+    if not seriescatalog.enabled():
+        raise HTTPError(503, "Series lists are off on this server")
+    name, asin = str(body.get("series") or "").strip(), str(body.get("asin") or "").strip().upper()
+    if not name or len(name) > 200 or not seriescatalog.ASIN.match(asin):
+        raise HTTPError(400, "Series and book required")
+    m = seriescatalog.member(name, asin)
+    if not m:
+        raise HTTPError(404, "That book isn't in this series' list")
+    view = seriescatalog.series_view(name, user["id"])
+    entry = next((x for x in view["members"] if x["asin"] == asin), None)
+    if entry and entry["bookId"]:
+        raise HTTPError(409, "That book is already in the library")
+    marker = f"Audible ASIN {asin}"
+    existing = db.one("SELECT r.*, u.username FROM book_requests r JOIN users u ON u.id=r.user_id "
+                      "WHERE r.user_id=? AND r.status IN ('pending','approved') AND r.notes LIKE ?",
+                      (user["id"], f"%{marker}%"))
+    if existing:
+        return request_json(existing)
+    notes = f"Book {m['position']} of {m['seriesTitle']}. {marker}. Requested from the series page."
+    return _insert_request(user, m["title"], (m["authors"] or [None])[0], notes)
 
 
 @route("PATCH", "/api/requests/{rid}", admin=True)
