@@ -23,7 +23,9 @@ jobs:
           docker run --rm --user 0 --entrypoint sh earshot-ci -ec '
             set -x
             apk info -e "libxml2>=2.13.9-r5"
+            apk info -e "ffmpeg>=8.1.4-r0"
             apk info -v libxml2
+            apk info -v ffmpeg
           '
       - name: Verify media probing and non-root runtime
         run: |
