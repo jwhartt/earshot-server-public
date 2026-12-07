@@ -119,6 +119,79 @@ CREATE TABLE IF NOT EXISTS listening_sessions (
     device TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user_time ON listening_sessions(user_id, started_at);
+CREATE TABLE IF NOT EXISTS recommendation_cache (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    fingerprint TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recommendation_dismissals (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id TEXT NOT NULL,
+    until REAL NOT NULL,
+    PRIMARY KEY (user_id, book_id)
+);
+CREATE TABLE IF NOT EXISTS book_embeddings (
+    book_id TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    vector BLOB NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audible_pacing (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    next_at REAL NOT NULL,
+    backoff_until REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS catalog_books (
+    asin TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    authors TEXT NOT NULL,
+    data TEXT NOT NULL,
+    title_key TEXT NOT NULL,
+    source TEXT NOT NULL,
+    fetched_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS catalog_books_title_key ON catalog_books (title_key);
+CREATE TABLE IF NOT EXISTS catalog_seed_done (
+    step TEXT NOT NULL,
+    item TEXT NOT NULL,
+    done_at REAL NOT NULL,
+    PRIMARY KEY (step, item)
+);
+CREATE TABLE IF NOT EXISTS catalog_categories (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    parent TEXT,
+    fetched_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS catalog_embeddings (
+    asin TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    vector BLOB NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS series_links (
+    library_key TEXT PRIMARY KEY,
+    library_name TEXT NOT NULL,
+    series_asin TEXT,
+    status TEXT NOT NULL,
+    checked_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS series_catalog (
+    series_asin TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    region TEXT NOT NULL,
+    language TEXT NOT NULL,
+    members TEXT NOT NULL,
+    fetched_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS book_lookup_cache (
+    lookup_key TEXT PRIMARY KEY,
+    payload TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS book_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -8,6 +8,8 @@ A self-hosted audiobook server using Python 3.12, SQLite and FFmpeg. This reposi
 - MP3, M4B, M4A and MP4 library indexing with metadata.json, embedded tags, chapters and cover art.
 - Authenticated byte-range streaming, accounts, favorites, bookmarks, collections, progress, listening statistics and book requests.
 - Optional SMTP, Twilio, ntfy and Pushover notifications. See [notification setup](docs/NOTIFICATIONS.md).
+- "Up next for you" recommendations from each listener's history, plus optional AI picks and an Ask conversation using a local [Ollama](https://ollama.com) model on your own server. See [recommendations](docs/RECOMMENDATIONS.md).
+- Optional complete series lists and a local catalogue of books the library doesn't have, from Audible's public catalogue, so listeners can request them. See [series lists](docs/SERIES.md) and [catalogue](docs/CATALOG.md).
 
 ## Install
 Follow the step-by-step [installation guide](docs/INSTALL.md) to run Earshot on your own Linux server with Docker.

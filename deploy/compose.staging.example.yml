@@ -21,8 +21,13 @@ services:
       - "${EARSHOT_DATA_DIR:?Set absolute independent data path}:/data:rw"
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:8486:8484"
+    # Optional AI recommendations: join the private network Ollama uses (docs/RECOMMENDATIONS.md)
+    # networks: [default, ai]
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
+# networks:
+#   ai:
+#     external: true
