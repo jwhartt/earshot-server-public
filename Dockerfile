@@ -1,5 +1,5 @@
 # Use the supported Alpine branch and refresh its security packages at build time.
-FROM python:3.12-alpine3.24
+FROM python:3.13-alpine3.24
 RUN apk upgrade --no-cache \
  && apk add --no-cache 'ffmpeg>=8.1.4-r0' ca-certificates 'libxml2>=2.13.9-r5' \
  && ffprobe -version
